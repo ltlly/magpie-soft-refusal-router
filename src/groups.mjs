@@ -11,7 +11,9 @@ export function isPlainObject(value) {
 }
 
 export function isSelfProviderRef(model) {
-  return typeof model === "string" && /^soft-refusal(?:$|\/)/i.test(model.trim())
+  // A second Magpie can publish another machine's provider/model under
+  // its own prefix. Never route back through such a forwarded group.
+  return typeof model === "string" && model.split("/").some(part => part.trim().toLowerCase() === PROVIDER_ID)
 }
 
 export function fail(message, zh) {

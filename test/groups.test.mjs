@@ -98,7 +98,7 @@ test("both model hooks relist on add, rename, disable and deletion without mutat
   }))
 
 test("recursive references are rejected in every role and both chain formats", () => {
-  for (const id of ["soft-refusal", " soft-refusal/a ", "SOFT-REFUSAL/b"]) {
+  for (const id of ["soft-refusal", " soft-refusal/a ", "SOFT-REFUSAL/b", "linked/soft-refusal/a", "a/b/Soft-Refusal/c"]) {
     for (const bad of [{ primary: id }, { ...base, fallbacks: [id] }, { models: ["a/b", id] }, { ...base, judgeModel: id }]) {
       assert.throws(() => normalizeRoutes({ a: bad }, judge), /recursion guard/)
     }

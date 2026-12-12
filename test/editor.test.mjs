@@ -69,10 +69,10 @@ test("provider and model searches are case insensitive and suppress the router",
     { id: "b/one" },
     { id: "a/fast", display_name: "Flash Mini" },
     { id: "a/nested/id", display_name: "Flash Large" },
-    { id: "soft-refusal/alpha" }, { id: "bad", owned_by: "soft-refusal" }, null, { id: "" },
+    { id: "soft-refusal/alpha" }, { id: "linked/soft-refusal/alpha" }, { id: "bad", owned_by: "soft-refusal" }, null, { id: "" },
   ] })
   assert.equal(models.length, 3)
-  assert.equal(exposed.length, 2)
+  assert.deepEqual(exposed, ["soft-refusal/alpha"])
   const names = new Map([["a", "Example Vendor"]])
   const result = groupModels(models, names, "FLASH vendor")
   assert.deepEqual(result.map(p => p.id), ["a"])
@@ -113,4 +113,16 @@ test("untrusted labels stay text, and page scripts never use HTML injection sink
         /innerHTML|outerHTML|insertAdjacentHTML|document\.write\(|\beval\(/)
     }
   }
+})
+
+test("a remote Magpie group can neither be selected nor keep the local catalog pending", () => {
+  const linked = { id: "remote/other/soft-refusal/route", provider: "remote", name: "Linked" }
+  const valid = { id: "remote/soft-refusal-detector", provider: "remote", name: "Detector" }
+  const { exposed, models } = parseGatewayModels({ data: [linked, valid] })
+  assert.equal(catalogMatches({}, exposed), true)
+  assert.deepEqual(models.map(m => m.id), [valid.id])
+  assert.deepEqual(groupModels([linked, valid], new Map())[0].models, [valid])
+  const draft = draftOf(sample(), "alpha")
+  draft.judgeModel = linked.id
+  assert.throws(() => commitDraft(sample(), "alpha", draft), /recursion guard/)
 })

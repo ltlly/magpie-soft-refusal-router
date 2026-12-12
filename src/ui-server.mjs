@@ -87,11 +87,12 @@ export function parseGatewayModels(payload) {
     const id = typeof item?.id === "string" ? item.id.trim() : ""
     if (!id || seen.has(id)) continue
     seen.add(id)
+    const slash = id.indexOf("/")
     if (isSelfProviderRef(id) || isSelfProviderRef(item.owned_by)) {
-      exposed.push(id)
+      // Only directly exposed IDs count toward our local catalog.
+      if (slash > 0 && isSelfProviderRef(id.slice(0, slash))) exposed.push(id)
       continue
     }
-    const slash = id.indexOf("/")
     const provider = slash > 0 ? id.slice(0, slash) : String(item.owned_by || "other")
     const name = typeof item.display_name === "string" && item.display_name.trim()
       ? item.display_name.trim() : id.slice(slash + 1)
