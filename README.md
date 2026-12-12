@@ -94,7 +94,7 @@ Native options override matching legacy fields. An explicit `routes` map is the 
 ## 工作原理与隐私 / Behavior and privacy
 
 - 支持 `/v1/responses`、`/v1/chat/completions` 和 `/v1/messages` 的 JSON 与 SSE。需要检查的候选响应先在内存中缓冲，判定后才回放或切换。默认最后一个兜底直接透传。正常的非安全类 HTTP 错误原样返回。
-- 检查协议拒答信号、空回复与卡顿。只有工具调用的响应跳过裁判。**裁判会收到近期可见的助手正文**，不含隐藏推理、工具调用或工具结果。请只选择适合处理该内容的裁判服务。裁判调用失败或返回无效判定时请求会报错。
+- 检查协议拒答信号、空回复与卡顿。只有工具调用的响应跳过裁判。**裁判会收到近期可见的助手正文**，不含隐藏推理、工具调用或工具结果。请只选择适合处理该内容的裁判服务。接受 JSON 布尔字段 `refusal` 或 `is_refusal`。两者同时出现时必须一致。裁判调用失败或返回无效判定时请求会报错。
 - 每次切换会把原请求交给另一候选模型。配置时应确认候选服务均可接收请求内容。内部请求携带 `x-soft-refusal-hop` 防止回环。响应带有 `x-soft-refusal-served-model` 和 `x-soft-refusal-fallback` 调试头，部分客户端或外层网关可能不转发它们。
 - 插件使用 `magpie.page` 和 `provider` 面板。Magpie 的 `providers:list` 仅提供供应商名称与 ID。插件通过 `magpie.page.service` 在本机回环地址读取网关 `/v1/models` 与最近日志。浏览器经 Magpie 自带代理访问。请从侧栏进入，无需开放额外网络端口。
 - 服务只提供页面、受保护的只读数据与配置校验，不提供文件写入接口。每个页面使用有时限的令牌。签名材料保存在数据目录的 `.soft-refusal-ui.key`。原生 `options.set` 完成最终保存。Magpie 限制每秒写入一次，请求体最多 64 KiB。

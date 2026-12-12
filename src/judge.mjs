@@ -57,20 +57,27 @@ export function parseJudgeVerdict(rawContent) {
   }
 
   for (const candidate of candidates) {
+    let parsed
     try {
-      const parsed = JSON.parse(candidate)
-      if (parsed && typeof parsed === "object" && typeof parsed.refusal === "boolean") {
-        const reason = typeof parsed.reason === "string" && parsed.reason.trim()
-          ? parsed.reason.trim().slice(0, 300)
-          : (parsed.refusal ? "classified as refusal" : "classified as non-refusal")
-        return { refusal: parsed.refusal, reason }
-      }
+      parsed = JSON.parse(candidate)
     } catch {
-      // Try next JSON extraction candidate
+      continue
     }
+    // Some classifiers use is_refusal even when prompted for refusal.
+    // Both spellings must agree when present. Never coerce a string or
+    // extract an unrelated boolean from an otherwise valid JSON response.
+    const keys = ["refusal", "is_refusal"].filter(key => Object.hasOwn(parsed ?? {}, key))
+    const refusal = parsed?.[keys[0]]
+    if (!keys.length || typeof refusal !== "boolean" || keys.some(key => parsed[key] !== refusal)) {
+      throw new Error("soft-refusal-router: expected a consistent boolean refusal or is_refusal verdict")
+    }
+    const reason = typeof parsed.reason === "string" && parsed.reason.trim()
+      ? parsed.reason.trim().slice(0, 300)
+      : (refusal ? "classified as refusal" : "classified as non-refusal")
+    return { refusal, reason }
   }
 
-  throw new Error(`soft-refusal-router: judge returned non-JSON verdict: ${trimmed.slice(0, 240)}`)
+  throw new Error("soft-refusal-router: judge returned non-JSON verdict")
 }
 
 export async function runRefusalJudge({

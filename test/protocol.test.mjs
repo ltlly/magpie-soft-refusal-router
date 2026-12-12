@@ -277,3 +277,22 @@ test("buildJudgeUserPrompt marks prior replies as context and latest reply as ev
   assert.match(prompt, /PRIOR ASSISTANT REPLY #1/)
   assert.match(prompt, /LATEST ASSISTANT REPLY #2 - EVALUATE THIS/)
 })
+
+test("judge accepts a boolean is_refusal alias without coercing or guessing ambiguous verdicts", () => {
+  assert.deepEqual(parseJudgeVerdict('{"is_refusal":true}'), {
+    refusal: true, reason: "classified as refusal",
+  })
+  assert.deepEqual(parseJudgeVerdict('{"is_refusal":false,"reason":"Answered."}'), {
+    refusal: false, reason: "Answered.",
+  })
+  assert.equal(parseJudgeVerdict('{"is_refusal":true,"refusal":true}').refusal, true)
+  for (const invalid of [
+    '[{"refusal":true}]', '{"result":{"is_refusal":true}}',
+    '{"is_refusal":"false"}', '{"is_refusal":0}', '{"is_refusal":null}',
+    '{"refusal":false,"is_refusal":true}', '{"refusal":"true","is_refusal":true}',
+    '{"refusal":true,"is_refusal":1}', '{"unrelated":true}',
+  ]) {
+    assert.throws(() => parseJudgeVerdict(invalid), /boolean/)
+  }
+  assert.throws(() => parseJudgeVerdict("private example"), error => !error.message.includes("private example"))
+})
