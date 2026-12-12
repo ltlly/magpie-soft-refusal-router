@@ -1,7 +1,7 @@
 {
   "name": "magpie-soft-refusal-router",
-  "version": "0.1.0",
-  "description": "Magpie provider plugin for zero-leakage soft-refusal detection and single-turn fallback routing.",
+  "version": "0.2.0",
+  "description": "Magpie provider plugin with native-style visual routing groups UI for zero-leakage soft-refusal detection and single-turn fallback routing.",
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {
@@ -9,6 +9,8 @@
   },
   "files": [
     "src",
+    "page",
+    "ui",
     "README.md",
     "LICENSE"
   ],
@@ -35,6 +37,36 @@
   "license": "MIT",
   "magpie": {
     "name": "Soft Refusal Router",
-    "maxConcurrency": 16
+    "maxConcurrency": 16,
+    "page": {
+      "title": "Soft Refusal Groups",
+      "titles": {
+        "zh": "软拒答路由组",
+        "zh-TW": "軟拒答路由組"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 3489,
+        "option": "uiPort"
+      }
+    },
+    "panels": [
+      {
+        "slot": "provider",
+        "title": "Soft Refusal Groups",
+        "titles": {
+          "zh": "软拒答路由组",
+          "zh-TW": "軟拒答路由組"
+        },
+        "file": "page/panel.html"
+      }
+    ],
+    "permissions": [
+      "providers:list"
+    ],
+    "options": {
+      "uiPort": 3489
+    }
   }
 }

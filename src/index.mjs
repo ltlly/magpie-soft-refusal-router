@@ -1,13 +1,13 @@
-import { createConfigLoader, PROVIDER_ID } from "./config.mjs"
+import { createConfigLoader, DEFAULT_UI_PORT, getEnabledRoutes, PROVIDER_ID } from "./config.mjs"
 import { createTraceLogger, routeRequest } from "./router.mjs"
+import { startUiServer } from "./ui-server.mjs"
+
+let activeUiServer = null
 
 function buildConfigModels(config) {
   const models = {}
-  for (const [routeId, route] of Object.entries(config.routes)) {
-    const variants = {}
-    for (const v of route.variants) {
-      variants[v] = {}
-    }
+  for (const [routeId, route] of getEnabledRoutes(config)) {
+    const variants = Object.fromEntries(route.variants.map(v => [v, {}]))
     models[routeId] = {
       id: routeId,
       name: route.name,
@@ -32,11 +32,8 @@ function buildConfigModels(config) {
 function buildHookModels(config) {
   const models = {}
   const baseUrl = `${config.gatewayUrl}/v1`
-  for (const [routeId, route] of Object.entries(config.routes)) {
-    const variants = {}
-    for (const v of route.variants) {
-      variants[v] = {}
-    }
+  for (const [routeId, route] of getEnabledRoutes(config)) {
+    const variants = Object.fromEntries(route.variants.map(v => [v, {}]))
     models[routeId] = {
       id: routeId,
       providerID: PROVIDER_ID,
@@ -84,13 +81,25 @@ function buildHookModels(config) {
   return models
 }
 
+function ensureUiServer(getConfig, pluginOptions) {
+  if (activeUiServer) return activeUiServer
+  if (process.env.SOFT_REFUSAL_DISABLE_UI_SERVER === "1" || pluginOptions?.uiServer === false) {
+    return null
+  }
+  // The CLI may give this host a temporary port so it never contends with the app.
+  const port = Number(pluginOptions?.uiPort ?? DEFAULT_UI_PORT)
+  activeUiServer = startUiServer({ getConfig, port })
+  return activeUiServer
+}
+
 export const SoftRefusalRouterPlugin = async (input = {}, pluginOptions = {}) => {
   const magpieDir = input?.directory
   const getConfig = createConfigLoader({ magpieDir, pluginOptions })
   const logTrace = createTraceLogger(getConfig, true)
 
-  // 启动时立即校验初始配置
+  // Validate before advertising any models to Magpie.
   getConfig()
+  ensureUiServer(getConfig, pluginOptions)
 
   return {
     config: async (cfg) => {
@@ -111,6 +120,10 @@ export const SoftRefusalRouterPlugin = async (input = {}, pluginOptions = {}) =>
         {
           type: "api",
           label: "Activate local Soft Refusal Router",
+          labels: {
+            zh: "启用本地软拒答路由",
+            "zh-TW": "啟用本地軟拒答路由",
+          },
           keyless: true,
           async authorize() {
             return {

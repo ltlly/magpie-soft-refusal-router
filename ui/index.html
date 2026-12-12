@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="sr-token" content="{{token}}">
+  <title>Soft Refusal Groups</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app" aria-busy="true"></main>
+  <dialog id="editor" aria-labelledby="editor-title"></dialog>
+  <dialog id="picker" aria-labelledby="picker-title"></dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title"></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="../bridge.js"></script>
+  <script src="copy.js"></script>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

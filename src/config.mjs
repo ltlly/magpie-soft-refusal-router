@@ -1,12 +1,12 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { PROVIDER_ID, integer, isPlainObject, modelId, normalizeRoutes, policyOf } from "./groups.mjs"
 
-export const PROVIDER_ID = "soft-refusal"
+export { PROVIDER_ID } from "./groups.mjs"
 export const LOOP_HEADER = "x-soft-refusal-hop"
-
-export const DEFAULT_ROUTE_ID = "default"
 export const DEFAULT_GATEWAY_URL = "http://127.0.0.1:3425"
+export const DEFAULT_UI_PORT = 3489
 
 const MAGPIE_DIR_MARKERS = [
   "soft-refusal-router.json",
@@ -19,7 +19,8 @@ const MAGPIE_DIR_MARKERS = [
 export const DEFAULT_CONFIG = Object.freeze({
   gatewayUrl: "",
   gatewayApiKey: "magpie",
-  judgeModel: "deepseek/deepseek-chat",
+  uiPort: DEFAULT_UI_PORT,
+  judgeModel: "",
   judgeReasoningEffort: "none",
   judgeTimeoutMs: 15000,
   judgeMaxTokens: 256,
@@ -32,24 +33,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   checkLastFallback: false,
   logging: true,
   logFile: "",
-  routes: {
-    [DEFAULT_ROUTE_ID]: {
-      name: "Default · Soft-Refusal Guard",
-      primary: "openai/gpt-4o",
-      fallbacks: ["openrouter/qwen/qwen-2.5-72b-instruct"],
-      contextWindow: 128000,
-      maxOutputTokens: 16384,
-      reasoning: true,
-      variants: ["low", "medium", "high"],
-      inputModalities: ["text", "image"],
-      outputModalities: ["text"],
-    },
-  },
+  routes: Object.freeze({}),
 })
-
-function isPlainObject(v) {
-  return v !== null && typeof v === "object" && !Array.isArray(v)
-}
 
 function getPathApi(platform = process.platform) {
   return platform === "win32" ? path.win32 : path.posix
@@ -182,37 +167,6 @@ export function normalizeGatewayAddr(rawAddr) {
   return `http://${normalizedHost}`.replace(/\/+$/, "")
 }
 
-function normalizeModelList(routeId, rawRoute) {
-  if (!isPlainObject(rawRoute)) {
-    throw new Error(`soft-refusal-router: route "${routeId}" must be an object`)
-  }
-  let models
-  if (Array.isArray(rawRoute.models) && rawRoute.models.length > 0) {
-    models = rawRoute.models
-  } else {
-    const primary = typeof rawRoute.primary === "string" ? rawRoute.primary.trim() : ""
-    const fallbacks = Array.isArray(rawRoute.fallbacks) ? rawRoute.fallbacks : []
-    models = primary ? [primary, ...fallbacks] : []
-  }
-  const cleaned = models.map((m) => (typeof m === "string" ? m.trim() : "")).filter(Boolean)
-  if (cleaned.length === 0) {
-    throw new Error(`soft-refusal-router: route "${routeId}" must declare non-empty primary/fallbacks or models`)
-  }
-  for (const m of cleaned) {
-    if (m.startsWith(`${PROVIDER_ID}/`) || m === PROVIDER_ID) {
-      throw new Error(`soft-refusal-router: route "${routeId}" target "${m}" cannot reference provider "${PROVIDER_ID}" (recursion guard)`)
-    }
-  }
-  return cleaned
-}
-
-function normalizePositiveInt(value, field, min = 1) {
-  if (!Number.isInteger(value) || value < min) {
-    throw new Error(`soft-refusal-router: "${field}" must be an integer >= ${min}, got ${JSON.stringify(value)}`)
-  }
-  return value
-}
-
 export function resolveGatewayUrl(
   configuredUrl,
   magpieDir,
@@ -254,171 +208,90 @@ export function resolveConfigFilePath({
   return pathApi.join(magpieDir, "soft-refusal-router.json")
 }
 
-export function normalizeConfig(
-  rawInput,
-  {
-    magpieDir,
-    env = process.env,
-    platform = process.platform,
-    homedir = os.homedir(),
-    existsSync = fs.existsSync,
-    readFileSync = fs.readFileSync,
-  } = {},
-) {
+export function getEnabledRoutes(config) {
+  return Object.entries(config.routes).filter(([, route]) => route.enabled)
+}
+
+export function normalizeConfig(raw, {
+  magpieDir, env = process.env, platform = process.platform, homedir = os.homedir(),
+  existsSync = fs.existsSync, readFileSync = fs.readFileSync,
+} = {}) {
+  if (!isPlainObject(raw)) throw new Error("soft-refusal-router: config must be a JSON object")
+  const dir = resolveMagpieDir({ magpieDir, env, platform, homedir, existsSync })
+  const input = { ...DEFAULT_CONFIG, ...raw }
+  const judgeModel = input.judgeModel === "" ? "" : modelId(input.judgeModel, "judgeModel")
   const pathApi = getPathApi(platform)
-  const resolvedMagpieDir = resolveMagpieDir({ magpieDir, env, platform, homedir, existsSync })
-  const input = isPlainObject(rawInput) ? rawInput : {}
-  const merged = {
-    ...DEFAULT_CONFIG,
-    ...input,
-  }
-
-  const rawRoutes = isPlainObject(input.routes) && Object.keys(input.routes).length > 0
-    ? input.routes
-    : DEFAULT_CONFIG.routes
-
-  const routes = {}
-  for (const [routeId, rawRoute] of Object.entries(rawRoutes)) {
-    const id = routeId.trim()
-    if (!id) {
-      throw new Error("soft-refusal-router: route id must be non-empty")
-    }
-    const models = normalizeModelList(id, rawRoute)
-    const contextWindow = rawRoute.contextWindow === undefined
-      ? 128000
-      : normalizePositiveInt(rawRoute.contextWindow, `routes.${id}.contextWindow`, 1024)
-    const maxOutputTokens = rawRoute.maxOutputTokens === undefined
-      ? 16384
-      : normalizePositiveInt(rawRoute.maxOutputTokens, `routes.${id}.maxOutputTokens`, 256)
-    const variants = Array.isArray(rawRoute.variants)
-      ? rawRoute.variants.filter((v) => typeof v === "string" && v.trim()).map((v) => v.trim())
-      : ["low", "medium", "high"]
-    const inputModalities = Array.isArray(rawRoute.inputModalities) && rawRoute.inputModalities.length > 0
-      ? rawRoute.inputModalities
-      : ["text", "image"]
-    const outputModalities = Array.isArray(rawRoute.outputModalities) && rawRoute.outputModalities.length > 0
-      ? rawRoute.outputModalities
-      : ["text"]
-
-    routes[id] = {
-      id,
-      name: typeof rawRoute.name === "string" && rawRoute.name.trim() ? rawRoute.name.trim() : `${id} · Soft-Refusal Guard`,
-      primary: models[0],
-      fallbacks: models.slice(1),
-      models,
-      contextWindow,
-      maxOutputTokens,
-      reasoning: rawRoute.reasoning !== false,
-      variants,
-      inputModalities,
-      outputModalities,
-    }
-  }
-
-  const judgeModel = typeof merged.judgeModel === "string" ? merged.judgeModel.trim() : ""
-  if (!judgeModel) {
-    throw new Error("soft-refusal-router: judgeModel must be a non-empty string")
-  }
-  if (judgeModel.startsWith(`${PROVIDER_ID}/`) || judgeModel === PROVIDER_ID) {
-    throw new Error(`soft-refusal-router: judgeModel "${judgeModel}" cannot reference provider "${PROVIDER_ID}" (recursion guard)`)
-  }
-
-  const judgeTimeoutMs = normalizePositiveInt(merged.judgeTimeoutMs, "judgeTimeoutMs", 1000)
-  const judgeMaxTokens = normalizePositiveInt(merged.judgeMaxTokens, "judgeMaxTokens", 32)
-  const historyWindow = normalizePositiveInt(merged.historyWindow, "historyWindow", 1)
-  const maxCharsPerReply = normalizePositiveInt(merged.maxCharsPerReply, "maxCharsPerReply", 200)
-  const upstreamTimeoutMs = normalizePositiveInt(merged.upstreamTimeoutMs, "upstreamTimeoutMs", 5000)
-  const primaryStallTimeoutMs = normalizePositiveInt(merged.primaryStallTimeoutMs, "primaryStallTimeoutMs", 1000)
-
-  const gatewayUrl = resolveGatewayUrl(merged.gatewayUrl, resolvedMagpieDir, {
-    env,
-    platform,
-    existsSync,
-    readFileSync,
-  })
-  const gatewayApiKey = typeof merged.gatewayApiKey === "string" && merged.gatewayApiKey.trim()
-    ? merged.gatewayApiKey.trim()
-    : "magpie"
-
-  const rawLogFile = expandHomePath(merged.logFile, { env, platform, homedir })
-  const logFile = rawLogFile
-    ? (pathApi.isAbsolute(rawLogFile) ? rawLogFile : pathApi.resolve(resolvedMagpieDir, rawLogFile))
-    : pathApi.join(resolvedMagpieDir, "soft-refusal-router.jsonl")
-
+  const logPath = expandHomePath(input.logFile, { env, platform, homedir })
+  const uiPort = typeof input.uiPort === "string" ? Number(input.uiPort) : input.uiPort
   return {
     providerId: PROVIDER_ID,
-    magpieDir: resolvedMagpieDir,
-    gatewayUrl,
-    gatewayApiKey,
+    magpieDir: dir,
+    gatewayUrl: resolveGatewayUrl(input.gatewayUrl, dir, { env, platform, existsSync, readFileSync }),
+    gatewayApiKey: typeof input.gatewayApiKey === "string" && input.gatewayApiKey.trim()
+      ? input.gatewayApiKey.trim() : DEFAULT_CONFIG.gatewayApiKey,
+    uiPort: integer(uiPort, "uiPort", 1, 65535),
     judgeModel,
-    judgeReasoningEffort: typeof merged.judgeReasoningEffort === "string" ? merged.judgeReasoningEffort.trim() : "none",
-    judgeTimeoutMs,
-    judgeMaxTokens,
-    historyWindow,
-    maxCharsPerReply,
-    upstreamTimeoutMs,
-    primaryStallTimeoutMs,
-    fallbackOnEmptyReply: merged.fallbackOnEmptyReply !== false,
-    fallbackOnStall: merged.fallbackOnStall !== false,
-    checkLastFallback: merged.checkLastFallback === true,
-    logging: merged.logging !== false,
-    logFile,
-    routes,
+    judgeReasoningEffort: typeof input.judgeReasoningEffort === "string" ? input.judgeReasoningEffort.trim() : "none",
+    judgeMaxTokens: integer(input.judgeMaxTokens, "judgeMaxTokens", 32),
+    maxCharsPerReply: integer(input.maxCharsPerReply, "maxCharsPerReply", 200),
+    upstreamTimeoutMs: integer(input.upstreamTimeoutMs, "upstreamTimeoutMs", 5000),
+    checkLastFallback: input.checkLastFallback === true,
+    ...policyOf(input),
+    logFile: pathApi.resolve(dir, logPath || "soft-refusal-router.jsonl"),
+    routes: normalizeRoutes(input.routes, judgeModel),
+  }
+}
+
+// Each native key overrides its legacy counterpart. The route map is a snapshot,
+// including {} after deleting the last group. Never merge a deleted ID back in.
+export function mergeConfigSources(fileConfig, pluginOptions) {
+  if (!isPlainObject(fileConfig) || !isPlainObject(pluginOptions)) {
+    throw new Error("soft-refusal-router: config and options must be JSON objects")
+  }
+  return { ...fileConfig, ...pluginOptions }
+}
+
+function readPluginOptions(document, initial) {
+  const entry = document?.plugins?.find(p =>
+    typeof p?.spec === "string" && /(?:^|[/:\\])magpie-soft-refusal-router(?:\.git)?(?:[#@].*)?$/i.test(p.spec))
+  // Local path installations may have arbitrary directory names. Magpie
+  // supplies their options when it starts the plugin.
+  return entry ? entry.options ?? {} : initial
+}
+
+function readIfPresent(file) {
+  try {
+    return fs.readFileSync(file, "utf8")
+  } catch (error) {
+    if (error.code === "ENOENT") return null
+    throw error
   }
 }
 
 export function createConfigLoader({
-  magpieDir,
-  pluginOptions = {},
-  configFilePath,
-  env = process.env,
-  platform = process.platform,
-  homedir = os.homedir(),
+  magpieDir, pluginOptions = {}, configFilePath, env = process.env,
+  platform = process.platform, homedir = os.homedir(),
 } = {}) {
-  const pathApi = getPathApi(platform)
   const dir = resolveMagpieDir({ magpieDir, env, platform, homedir })
-  const filePath = resolveConfigFilePath({ magpieDir: dir, configFilePath, env, platform, homedir })
-  const gatewayFile = pathApi.join(dir, "gateway.json")
-  let cachedCacheKey = ""
-  let cachedConfig = null
-
+  const file = resolveConfigFilePath({ magpieDir: dir, configFilePath, env, platform, homedir })
+  const plugins = getPathApi(platform).join(dir, "plugins.json")
+  const gateway = getPathApi(platform).join(dir, "gateway.json")
+  let cache
   return function getConfig() {
-    let fileExists = false
-    let configMtime = -2
-    if (filePath && fs.existsSync(filePath)) {
-      fileExists = true
-      configMtime = fs.statSync(filePath).mtimeMs
-    }
-    let gatewayMtime = -2
-    if (fs.existsSync(gatewayFile)) {
-      gatewayMtime = fs.statSync(gatewayFile).mtimeMs
-    }
-    const cacheKey = `${configMtime}:${gatewayMtime}`
-    if (cachedConfig && cacheKey === cachedCacheKey) {
-      return cachedConfig
-    }
-    let fileOverrides = {}
-    if (fileExists) {
-      const rawText = fs.readFileSync(filePath, "utf8")
-      const parsed = JSON.parse(rawText)
-      if (!isPlainObject(parsed)) {
-        throw new Error(`soft-refusal-router: config file "${filePath}" must contain a JSON object`)
-      }
-      fileOverrides = parsed
-    }
-    // Merge order: defaults <- pluginOptions (plugins.json) <- dedicated config file
-    const mergedRaw = {
-      ...(isPlainObject(pluginOptions) ? pluginOptions : {}),
-      ...fileOverrides,
-    }
-    if (isPlainObject(pluginOptions?.routes) || isPlainObject(fileOverrides?.routes)) {
-      mergedRaw.routes = {
-        ...(isPlainObject(pluginOptions?.routes) ? pluginOptions.routes : {}),
-        ...(isPlainObject(fileOverrides?.routes) ? fileOverrides.routes : {}),
-      }
-    }
-    cachedConfig = normalizeConfig(mergedRaw, { magpieDir: dir, env, platform, homedir })
-    cachedCacheKey = cacheKey
-    return cachedConfig
+    // Compare contents so even same-tick replacements and CLI resets take
+    // effect on the next request. A failed parse never poisons the cache.
+    const legacy = readIfPresent(file)
+    const native = readIfPresent(plugins)
+    const addr = readIfPresent(gateway)
+    if (cache && legacy === cache.legacy && native === cache.native && addr === cache.addr) return cache.config
+    const options = readPluginOptions(native === null ? null : JSON.parse(native), pluginOptions)
+    const input = mergeConfigSources(legacy === null ? {} : JSON.parse(legacy), options)
+    const config = normalizeConfig(input, {
+      magpieDir: dir, env, platform, homedir,
+      existsSync: file => file === gateway ? addr !== null : fs.existsSync(file),
+      readFileSync: () => addr,
+    })
+    cache = { legacy, native, addr, config }
+    return config
   }
 }

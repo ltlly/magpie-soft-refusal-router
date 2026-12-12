@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { LOOP_HEADER, PROVIDER_ID } from "./config.mjs"
+import { policyOf } from "./groups.mjs"
 import { runRefusalJudge } from "./judge.mjs"
 import {
   detectProtocolFromUrl,
@@ -183,12 +184,15 @@ function resolveRoute(config, requestedModel) {
     throw new Error("soft-refusal-router: request body is missing a model field")
   }
   const routeId = raw.startsWith(`${PROVIDER_ID}/`) ? raw.slice(PROVIDER_ID.length + 1) : raw
-  const route = config.routes[routeId]
+  const route = Object.hasOwn(config.routes, routeId) ? config.routes[routeId] : null
   if (!route) {
     const known = Object.keys(config.routes).join(", ")
     throw new Error(`soft-refusal-router: unknown route model "${raw}" (configured routes: ${known})`)
   }
-  return route
+  if (route.enabled === false) {
+    throw new Error(`soft-refusal-router: route "${routeId}" is disabled`)
+  }
+  return { ...route, id: routeId, models: [route.primary, ...route.fallbacks] }
 }
 
 function extractUrlSearch(urlStr) {
@@ -203,7 +207,7 @@ function extractUrlSearch(urlStr) {
 export function createTraceLogger(getConfig, emitStderr = true) {
   return function recordTrace(entry) {
     const config = getConfig()
-    if (!config.logging) return
+    if (!(config.routes[entry.route]?.logging ?? config.logging)) return
     const line = JSON.stringify(entry)
     if (emitStderr) {
       console.info(`[soft-refusal-router] ${line}`)
@@ -224,7 +228,7 @@ export async function routeRequest({
 }) {
   const requestId = crypto.randomUUID().slice(0, 12)
   const startedAt = Date.now()
-  const config = getConfig()
+  const defaults = getConfig()
   const incomingHeaders = new Headers(init.headers || undefined)
 
   if (incomingHeaders.has(LOOP_HEADER)) {
@@ -258,7 +262,8 @@ export async function routeRequest({
     throw new Error(`soft-refusal-router: invalid JSON request body: ${err.message}`)
   }
 
-  const route = resolveRoute(config, reqBody.model)
+  const route = resolveRoute(defaults, reqBody.model)
+  const config = { ...defaults, ...policyOf(route), judgeModel: route.judgeModel || defaults.judgeModel }
   const search = extractUrlSearch(url)
   const targetUrl = `${config.gatewayUrl}${endpointPathForProtocol(protocol)}${search}`
   const upstreamHeaders = buildUpstreamHeaders(incomingHeaders, protocol, config)
@@ -570,7 +575,6 @@ export async function routeRequest({
       judgeLatencyMs: verdict.latencyMs,
       reason: verdict.reason,
       visibleTextChars: inspection.visibleText.length,
-      visibleTextPreview: inspection.visibleText.slice(0, 160),
       hasToolCalls: inspection.hasToolCalls,
       hasThinking: inspection.hasThinking,
       latencyMs: Date.now() - attemptStart,

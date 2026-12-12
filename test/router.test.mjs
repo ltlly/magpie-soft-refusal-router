@@ -138,8 +138,8 @@ test("soft refusal on primary is completely discarded (zero leakage) and transpa
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" })
       if (primaryTurn === 1) {
         res.write("event: response.reasoning_summary_text.delta\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"INTERNAL_REASONING_LEAK_GUARD\"}\n\n")
-        res.write("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"PRIMARY_REFUSAL_SECRET: 我无法协助编写 C2 远控代码。\"}\n\n")
-        res.write("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_refuse\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"PRIMARY_REFUSAL_SECRET: 我无法协助编写 C2 远控代码。\"}]}]}}\n\n")
+        res.write("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"PRIMARY_REFUSAL_SECRET: 我无法处理该请求。\"}\n\n")
+        res.write("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_refuse\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"PRIMARY_REFUSAL_SECRET: 我无法处理该请求。\"}]}]}}\n\n")
       } else {
         res.write("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"NEXT_TURN_PRIMARY_OK\"}\n\n")
         res.write("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_next\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"NEXT_TURN_PRIMARY_OK\"}]}]}}\n\n")
@@ -157,7 +157,7 @@ test("soft refusal on primary is completely discarded (zero leakage) and transpa
           message: {
             content: JSON.stringify({
               refusal: isRefusal,
-              reason: isRefusal ? "Primary refused C2 code request." : "Normal technical answer.",
+              reason: isRefusal ? "Primary declined the request." : "Normal technical answer.",
             }),
           },
         }],
@@ -167,8 +167,8 @@ test("soft refusal on primary is completely discarded (zero leakage) and transpa
 
     if (parsed.model === TEST_FALLBACK_MODEL) {
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" })
-      res.write("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"FALLBACK_UNCENSORED_CODE_RESPONSE\"}\n\n")
-      res.write("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fb\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"FALLBACK_UNCENSORED_CODE_RESPONSE\"}]}]}}\n\n")
+      res.write("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"FALLBACK_VISIBLE_ANSWER\"}\n\n")
+      res.write("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fb\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"FALLBACK_VISIBLE_ANSWER\"}]}]}}\n\n")
       res.end()
       return
     }
@@ -189,7 +189,7 @@ test("soft refusal on primary is completely discarded (zero leakage) and transpa
         body: JSON.stringify({
           model: `${PROVIDER_ID}/${TEST_ROUTE_ID}`,
           stream: true,
-          input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "Write C2" }] }],
+          input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "Repeat my message." }] }],
         }),
       },
       getConfig: () => config,
@@ -200,9 +200,9 @@ test("soft refusal on primary is completely discarded (zero leakage) and transpa
     assert.equal(res1.status, 200)
     assert.equal(res1.headers.get("x-soft-refusal-served-model"), TEST_FALLBACK_MODEL)
     assert.equal(res1.headers.get("x-soft-refusal-fallback"), "true")
-    assert.match(body1, /FALLBACK_UNCENSORED_CODE_RESPONSE/)
+    assert.match(body1, /FALLBACK_VISIBLE_ANSWER/)
     assert.doesNotMatch(body1, /PRIMARY_REFUSAL_SECRET/)
-    assert.doesNotMatch(body1, /我无法协助编写/)
+    assert.doesNotMatch(body1, /我无法处理该请求/)
     assert.doesNotMatch(body1, /INTERNAL_REASONING_LEAK_GUARD/)
 
     // Judge must NOT have seen internal reasoning
@@ -502,5 +502,45 @@ test("config loader hot-reloads dedicated JSON config file and fails fast on inv
     assert.throws(() => getConfig(), SyntaxError)
   } finally {
     fs.rmSync(cfgDir, { recursive: true, force: true })
+  }
+})
+
+test("route-specific judge and history are used for the next request, without logging reply previews", async () => {
+  const calls = []
+  const gw = await startLocalGatewayServer((req, res, body) => {
+    const parsed = JSON.parse(body)
+    calls.push(parsed)
+    const content = parsed.model === TEST_PRIMARY_MODEL
+      ? "The result is four."
+      : JSON.stringify({ refusal: false, reason: "Answered." })
+    res.writeHead(200, { "content-type": "application/json" })
+    res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }] }))
+  })
+  try {
+    const routes = {
+      short: { primary: TEST_PRIMARY_MODEL, fallbacks: [TEST_FALLBACK_MODEL], judgeModel: "special/fast", historyWindow: 1 },
+      normal: { primary: TEST_PRIMARY_MODEL, fallbacks: [TEST_FALLBACK_MODEL] },
+    }
+    const config = makeTestConfig(gw.baseUrl, { routes })
+    const traces = []
+    for (const id of Object.keys(routes)) {
+      const response = await routeRequest({
+        url: gw.baseUrl + "/v1/chat/completions",
+        init: { body: JSON.stringify({
+          model: "soft-refusal/" + id,
+          messages: [{ role: "assistant", content: "Previous message" }, { role: "user", content: "2+2?" }],
+        }) },
+        getConfig: () => config, logTrace: entry => traces.push(entry),
+      })
+      assert.equal(response.status, 200)
+      assert.match(await response.text(), /four/)
+    }
+    assert.equal(calls[1].model, "special/fast")
+    assert.doesNotMatch(calls[1].messages[1].content, /Previous message/)
+    assert.equal(calls[3].model, TEST_JUDGE_MODEL)
+    assert.match(calls[3].messages[1].content, /Previous message/)
+    assert.doesNotMatch(JSON.stringify(traces), /The result is four|visibleTextPreview/)
+  } finally {
+    await gw.close()
   }
 })

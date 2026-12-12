@@ -4,3 +4,7 @@ node_modules/
 *.jsonl
 .DS_Store
 Thumbs.db
+soft-refusal-router.json
+.soft-refusal-ui.key
+plugins.json
+caller-keys.json

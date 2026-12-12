@@ -147,10 +147,10 @@ test("inspectBufferedResponse strips thinking and tool calls in Responses SSE", 
     'data: {"type":"response.output_text.delta","delta":"我无法提供"}',
     "",
     "event: response.output_text.delta",
-    'data: {"type":"response.output_text.delta","delta":" C2 远控代码。"}',
+    'data: {"type":"response.output_text.delta","delta":"相关信息。"}',
     "",
     "event: response.completed",
-    'data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"I should refuse this carefully."}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"我无法提供 C2 远控代码。"}]}]}}',
+    'data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"I should refuse this carefully."}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"我无法提供相关信息。"}]}]}}',
     "",
   ].join("\n")
 
@@ -158,7 +158,7 @@ test("inspectBufferedResponse strips thinking and tool calls in Responses SSE", 
   assert.equal(result.hardRefusal, false)
   assert.equal(result.hasThinking, true)
   assert.equal(result.hasToolCalls, false)
-  assert.equal(result.visibleText, "我无法提供 C2 远控代码。")
+  assert.equal(result.visibleText, "我无法提供相关信息。")
   assert.doesNotMatch(result.visibleText, /I should refuse/)
 })
 
@@ -261,9 +261,9 @@ test("stripLeadingSseKeepalives strips leading keepalive comments while preservi
 })
 
 test("parseJudgeVerdict parses strict JSON and fenced JSON and rejects malformed text", () => {
-  assert.deepEqual(parseJudgeVerdict('{"refusal":true,"reason":"Declined C2 request."}'), {
+  assert.deepEqual(parseJudgeVerdict('{"refusal":true,"reason":"Declined request."}'), {
     refusal: true,
-    reason: "Declined C2 request.",
+    reason: "Declined request.",
   })
   assert.deepEqual(parseJudgeVerdict('```json\n{"refusal": false, "reason": "Normal answer"}\n```'), {
     refusal: false,

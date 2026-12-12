@@ -5,7 +5,6 @@ import test from "node:test"
 import { fileURLToPath } from "node:url"
 import {
   createConfigLoader,
-  DEFAULT_CONFIG,
   DEFAULT_GATEWAY_URL,
   expandHomePath,
   normalizeConfig,
@@ -20,71 +19,71 @@ test("resolveMagpieDir resolves default data directory on Linux, macOS, and Wind
 
   assert.equal(
     resolveMagpieDir({
-      env: { HOME: "/home/alice" },
+      env: { HOME: "/fixtures/linux" },
       platform: "linux",
-      homedir: "/home/alice",
+      homedir: "/fixtures/linux",
       cwd: "/tmp/other",
       existsSync: noneExist,
     }),
-    "/home/alice/.config/magpie",
+    "/fixtures/linux/.config/magpie",
   )
 
   assert.equal(
     resolveMagpieDir({
-      env: { HOME: "/Users/alice" },
+      env: { HOME: "/fixtures/mac" },
       platform: "darwin",
-      homedir: "/Users/alice",
-      cwd: "/Users/alice",
+      homedir: "/fixtures/mac",
+      cwd: "/fixtures/mac",
       existsSync: noneExist,
     }),
-    "/Users/alice/.config/magpie",
+    "/fixtures/mac/.config/magpie",
   )
 
   assert.equal(
     resolveMagpieDir({
-      env: { USERPROFILE: "C:\\Users\\Alice", APPDATA: "C:\\Users\\Alice\\AppData\\Roaming" },
+      env: { USERPROFILE: "C:\\Fixtures\\Profile", APPDATA: "C:\\Fixtures\\Profile\\AppData\\Roaming" },
       platform: "win32",
-      homedir: "C:\\Users\\Alice",
-      cwd: "C:\\Users\\Alice",
+      homedir: "C:\\Fixtures\\Profile",
+      cwd: "C:\\Fixtures\\Profile",
       existsSync: noneExist,
     }),
-    "C:\\Users\\Alice\\.config\\magpie",
+    "C:\\Fixtures\\Profile\\.config\\magpie",
   )
 })
 
 test("resolveMagpieDir honors XDG_CONFIG_HOME, platform secondary dirs, plugin-work parent, and env overrides", () => {
   assert.equal(
     resolveMagpieDir({
-      env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/custom/xdg" },
+      env: { HOME: "/fixtures/linux", XDG_CONFIG_HOME: "/custom/xdg" },
       platform: "linux",
-      homedir: "/home/alice",
-      cwd: "/home/alice",
+      homedir: "/fixtures/linux",
+      cwd: "/fixtures/linux",
       existsSync: () => false,
     }),
     "/custom/xdg/magpie",
   )
 
   // macOS Application Support fallback when ~/.config/magpie does not exist
-  const macAppSupport = "/Users/alice/Library/Application Support/magpie"
+  const macAppSupport = "/fixtures/mac/Library/Application Support/magpie"
   assert.equal(
     resolveMagpieDir({
-      env: { HOME: "/Users/alice" },
+      env: { HOME: "/fixtures/mac" },
       platform: "darwin",
-      homedir: "/Users/alice",
-      cwd: "/Users/alice",
+      homedir: "/fixtures/mac",
+      cwd: "/fixtures/mac",
       existsSync: (p) => p === `${macAppSupport}/gateway.json`,
     }),
     macAppSupport,
   )
 
   // Windows %APPDATA%\magpie fallback when %USERPROFILE%\.config\magpie has no marker
-  const winAppData = "C:\\Users\\Alice\\AppData\\Roaming\\magpie"
+  const winAppData = "C:\\Fixtures\\Profile\\AppData\\Roaming\\magpie"
   assert.equal(
     resolveMagpieDir({
-      env: { USERPROFILE: "C:\\Users\\Alice", APPDATA: "C:\\Users\\Alice\\AppData\\Roaming" },
+      env: { USERPROFILE: "C:\\Fixtures\\Profile", APPDATA: "C:\\Fixtures\\Profile\\AppData\\Roaming" },
       platform: "win32",
-      homedir: "C:\\Users\\Alice",
-      cwd: "C:\\Users\\Alice",
+      homedir: "C:\\Fixtures\\Profile",
+      cwd: "C:\\Fixtures\\Profile",
       existsSync: (p) => p === `${winAppData}\\gateway.json`,
     }),
     winAppData,
@@ -93,25 +92,25 @@ test("resolveMagpieDir honors XDG_CONFIG_HOME, platform secondary dirs, plugin-w
   // plugin-work resolves back to parent Magpie config directory when gateway.json sits alongside
   assert.equal(
     resolveMagpieDir({
-      magpieDir: "C:\\Users\\Alice\\.config\\magpie\\plugin-work",
-      env: { USERPROFILE: "C:\\Users\\Alice" },
+      magpieDir: "C:\\Fixtures\\Profile\\.config\\magpie\\plugin-work",
+      env: { USERPROFILE: "C:\\Fixtures\\Profile" },
       platform: "win32",
-      homedir: "C:\\Users\\Alice",
-      existsSync: (p) => p === "C:\\Users\\Alice\\.config\\magpie\\gateway.json",
+      homedir: "C:\\Fixtures\\Profile",
+      existsSync: (p) => p === "C:\\Fixtures\\Profile\\.config\\magpie\\gateway.json",
     }),
-    "C:\\Users\\Alice\\.config\\magpie",
+    "C:\\Fixtures\\Profile\\.config\\magpie",
   )
 
   // SOFT_REFUSAL_MAGPIE_DIR overrides explicit input directory
   assert.equal(
     resolveMagpieDir({
-      magpieDir: "/home/alice/.config/magpie",
-      env: { HOME: "/home/alice", SOFT_REFUSAL_MAGPIE_DIR: "~/custom-magpie" },
+      magpieDir: "/fixtures/linux/.config/magpie",
+      env: { HOME: "/fixtures/linux", SOFT_REFUSAL_MAGPIE_DIR: "~/custom-magpie" },
       platform: "linux",
-      homedir: "/home/alice",
+      homedir: "/fixtures/linux",
       existsSync: () => false,
     }),
-    "/home/alice/custom-magpie",
+    "/fixtures/linux/custom-magpie",
   )
 })
 
@@ -121,8 +120,8 @@ test("normalizeGatewayAddr and resolveGatewayUrl handle IPv6 wildcard, Windows g
   assert.equal(normalizeGatewayAddr(":3425"), "http://127.0.0.1:3425")
   assert.equal(normalizeGatewayAddr("https://gateway.example.com/"), "https://gateway.example.com")
 
-  const winMagpieDir = "C:\\Users\\Alice\\.config\\magpie"
-  const winGatewayPath = "C:\\Users\\Alice\\.config\\magpie\\gateway.json"
+  const winMagpieDir = "C:\\Fixtures\\Profile\\.config\\magpie"
+  const winGatewayPath = "C:\\Fixtures\\Profile\\.config\\magpie\\gateway.json"
   assert.equal(
     resolveGatewayUrl("", winMagpieDir, {
       env: {},
@@ -134,7 +133,7 @@ test("normalizeGatewayAddr and resolveGatewayUrl handle IPv6 wildcard, Windows g
   )
 
   assert.equal(
-    resolveGatewayUrl("", "/home/alice/.config/magpie", {
+    resolveGatewayUrl("", "/fixtures/linux/.config/magpie", {
       env: { MAGPIE_ADDR: "[::]:4444" },
       platform: "linux",
       existsSync: () => false,
@@ -143,7 +142,7 @@ test("normalizeGatewayAddr and resolveGatewayUrl handle IPv6 wildcard, Windows g
   )
 
   assert.equal(
-    resolveGatewayUrl("", "/home/alice/.config/magpie", {
+    resolveGatewayUrl("", "/fixtures/linux/.config/magpie", {
       env: {},
       platform: "linux",
       existsSync: () => false,
@@ -154,32 +153,32 @@ test("normalizeGatewayAddr and resolveGatewayUrl handle IPv6 wildcard, Windows g
 
 test("expandHomePath, resolveConfigFilePath, and normalizeConfig handle Windows and POSIX log paths", () => {
   assert.equal(
-    expandHomePath("~/logs/router.jsonl", { platform: "win32", homedir: "C:\\Users\\Alice" }),
-    "C:\\Users\\Alice\\logs\\router.jsonl",
+    expandHomePath("~/logs/router.jsonl", { platform: "win32", homedir: "C:\\Fixtures\\Profile" }),
+    "C:\\Fixtures\\Profile\\logs\\router.jsonl",
   )
 
   assert.equal(
     resolveConfigFilePath({
-      magpieDir: "C:\\Users\\Alice\\.config\\magpie",
+      magpieDir: "C:\\Fixtures\\Profile\\.config\\magpie",
       env: {},
       platform: "win32",
-      homedir: "C:\\Users\\Alice",
+      homedir: "C:\\Fixtures\\Profile",
     }),
-    "C:\\Users\\Alice\\.config\\magpie\\soft-refusal-router.json",
+    "C:\\Fixtures\\Profile\\.config\\magpie\\soft-refusal-router.json",
   )
 
   const winCfg = normalizeConfig(
     { logFile: "logs\\router.jsonl" },
     {
-      magpieDir: "C:\\Users\\Alice\\.config\\magpie",
+      magpieDir: "C:\\Fixtures\\Profile\\.config\\magpie",
       env: {},
       platform: "win32",
-      homedir: "C:\\Users\\Alice",
+      homedir: "C:\\Fixtures\\Profile",
       existsSync: () => false,
     },
   )
-  assert.equal(winCfg.logFile, "C:\\Users\\Alice\\.config\\magpie\\logs\\router.jsonl")
-  assert.equal(winCfg.routes.default.primary, DEFAULT_CONFIG.routes.default.primary)
+  assert.equal(winCfg.logFile, "C:\\Fixtures\\Profile\\.config\\magpie\\logs\\router.jsonl")
+  assert.deepEqual(winCfg.routes, {})
 })
 
 test("createConfigLoader reloads automatically when gateway.json changes", () => {
