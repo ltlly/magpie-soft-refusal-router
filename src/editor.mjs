@@ -43,7 +43,8 @@ export function commitDraft(state, previousId, draft) {
 }
 
 export function groupModels(models, names, search = "") {
-  const words = search.toLowerCase().trim().split(/\s+/)
+  const exact = search.trim().toLowerCase()
+  const words = exact.split(/\s+/)
   const byProvider = new Map()
   for (const model of models) {
     if (isSelfProviderRef(model.id) || isSelfProviderRef(model.provider)) continue
@@ -55,9 +56,15 @@ export function groupModels(models, names, search = "") {
     }
     byProvider.get(model.provider).models.push(model)
   }
-  const sorted = [...byProvider.values()].sort((a, b) => a.label.localeCompare(b.label))
-  for (const provider of sorted) provider.models.sort((a, b) => a.name.localeCompare(b.name))
-  return sorted
+  // A linked gateway can expose another provider's full ID as a suffix.
+  // Selecting the first search result must prefer the exact, local ID.
+  const matches = m => m.id.toLowerCase() === exact
+  const groups = [...byProvider.values()]
+  for (const group of groups) {
+    group.models.sort((a, b) => Number(matches(b)) - Number(matches(a)) || a.name.localeCompare(b.name))
+  }
+  return groups.sort((a, b) =>
+    Number(matches(b.models[0])) - Number(matches(a.models[0])) || a.label.localeCompare(b.label))
 }
 
 export function filterGroups(state, search) {

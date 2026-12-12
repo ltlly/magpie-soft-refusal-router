@@ -24,7 +24,22 @@ function notify(text) {
   timer = setTimeout(() => { toast.hidden = true }, 2600)
 }
 
+// All four service operations are read-only, including validation. Retry
+// a short handover gap here, never the options.set that commits a change.
 async function service(endpoint, body) {
+  for (const pause of [0, 350, 950]) {
+    if (pause) await delay(pause)
+    try {
+      return await request(endpoint, body)
+    } catch (error) {
+      if (error.status && error.status < 500) throw error
+      if (error.name === "TimeoutError") break
+    }
+  }
+  throw new Error(t("无法连接插件，请稍后重试。", "Cannot connect to the plugin. Try again shortly."))
+}
+
+async function request(endpoint, body) {
   const response = await fetch(`api/${endpoint}`, {
     // Sandboxed pages have opaque origins. A simple POST also works when
     // the web host answers OPTIONS without the custom token header.
@@ -34,6 +49,7 @@ async function service(endpoint, body) {
     body: JSON.stringify({ ...body, token }),
     signal: AbortSignal.timeout(14000),
   })
+  if (response.status >= 500) throw new Error("Page service unavailable")
   const result = await response.json()
   if (!response.ok) {
     const error = new Error(result.error)

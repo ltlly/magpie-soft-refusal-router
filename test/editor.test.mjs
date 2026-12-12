@@ -126,3 +126,12 @@ test("a remote Magpie group can neither be selected nor keep the local catalog p
   draft.judgeModel = linked.id
   assert.throws(() => commitDraft(sample(), "alpha", draft), /recursion guard/)
 })
+
+test("pasting a full model ID ranks it above a forwarded copy with the same suffix", () => {
+  const choices = [
+    { provider: "a", name: "Another", id: "a/b/model" },
+    { provider: "b", name: "Alt", id: "b/model-large" },
+    { provider: "b", name: "Main", id: "b/model" },
+  ]
+  assert.equal(groupModels(choices, new Map(), "b/model")[0].models[0].id, "b/model")
+})

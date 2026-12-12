@@ -198,6 +198,9 @@ export function startUiServer({ getConfig, port = DEFAULT_UI_PORT }) {
   let key
   const getKey = () => key ??= pageKey(getConfig().magpieDir)
   const server = http.createServer(async (req, res) => {
+    // Magpie can replace Bun between the read and the next validation.
+    // Its reverse proxy must not reuse a connection to a retired host.
+    res.setHeader("connection", "close")
     res.setHeader("cache-control", "no-store")
     res.setHeader("x-content-type-options", "nosniff")
     res.setHeader("referrer-policy", "no-referrer")

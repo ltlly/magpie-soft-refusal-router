@@ -29,6 +29,7 @@ async function withService(run) {
     const response = await request("/", { headers: { origin: "null" } })
     assert.equal(response.status, 200)
     assert.equal(response.headers.get("access-control-allow-origin"), null)
+    assert.equal(response.headers.get("connection"), "close")
     assert.match(response.headers.get("content-security-policy"), /default-src 'none'/)
     const html = await response.text()
     const token = html.match(/name="sr-token" content="([^"]+)"/)?.[1]
