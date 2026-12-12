@@ -1,0 +1,40 @@
+{
+  "name": "magpie-soft-refusal-router",
+  "version": "0.1.0",
+  "description": "Magpie provider plugin for zero-leakage soft-refusal detection and single-turn fallback routing.",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ltlly/magpie-soft-refusal-router.git"
+  },
+  "homepage": "https://github.com/ltlly/magpie-soft-refusal-router#readme",
+  "bugs": {
+    "url": "https://github.com/ltlly/magpie-soft-refusal-router/issues"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode-plugin",
+    "soft-refusal",
+    "routing",
+    "fallback",
+    "llm-gateway"
+  ],
+  "license": "MIT",
+  "magpie": {
+    "name": "Soft Refusal Router",
+    "maxConcurrency": 16
+  }
+}

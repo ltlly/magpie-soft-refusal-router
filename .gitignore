@@ -1,0 +1,6 @@
+.test-work/
+node_modules/
+*.log
+*.jsonl
+.DS_Store
+Thumbs.db
