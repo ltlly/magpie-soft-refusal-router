@@ -163,7 +163,7 @@ export function editorState(config) {
   return { ...state, revision }
 }
 
-async function validate(req, res, getConfig) {
+async function readBody(req, res) {
   const chunks = []
   let size = 0
   for await (const chunk of req) {
@@ -171,12 +171,14 @@ async function validate(req, res, getConfig) {
     if (size > MAX_BODY) return send(res, 413, { error: "Too many groups.", zh: "路由组配置超过大小限制。" })
     chunks.push(chunk)
   }
-  let input
   try {
-    input = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"))
   } catch {
     return send(res, 400, { error: "Invalid JSON.", zh: "配置格式无效。" })
   }
+}
+
+function validate(input, res, getConfig) {
   const { defaults, revision } = editorState(getConfig())
   if (input?.revision !== revision) {
     return send(res, 409, { error: "Groups changed elsewhere. Refresh before editing.", zh: "配置已在别处变更，请先刷新再编辑。" })
@@ -221,13 +223,17 @@ export function startUiServer({ getConfig, port = DEFAULT_UI_PORT }) {
       }
       if (get && pathname === "/api/health") return send(res, 200, { ok: true })
       if (!pathname.startsWith("/api/")) return send(res, 404, { error: "Not found" })
-      if (!validToken(req.headers["x-sr-token"], getKey())) {
+      const post = req.method === "POST"
+      if (!get && !post) return send(res, 405, { error: "Method not allowed" })
+      const input = post ? await readBody(req, res) : null
+      if (res.headersSent) return
+      if (!validToken(input?.token ?? req.headers["x-sr-token"], getKey())) {
         return send(res, 403, { error: "Reload the page to reconnect.", zh: "插件宿主已切换，请刷新页面重新连接。" })
       }
-      if (req.method === "POST" && pathname === "/api/validate") return await validate(req, res, getConfig)
-      if (get && pathname === "/api/state") return send(res, 200, editorState(getConfig()))
-      if (get && pathname === "/api/models") return send(res, 200, await fetchGatewayModelCatalog(getConfig()))
-      if (get && pathname === "/api/traces") return send(res, 200, { traces: readRecentTraces(getConfig().logFile) })
+      if (post && pathname === "/api/validate") return validate(input, res, getConfig)
+      if (pathname === "/api/state") return send(res, 200, editorState(getConfig()))
+      if (pathname === "/api/models") return send(res, 200, await fetchGatewayModelCatalog(getConfig()))
+      if (pathname === "/api/traces") return send(res, 200, { traces: readRecentTraces(getConfig().logFile) })
       send(res, 404, { error: "Not found" })
     } catch {
       if (!res.headersSent) send(res, 500, { error: "Cannot load the router configuration.", zh: "无法读取路由配置。" })

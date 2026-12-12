@@ -26,10 +26,12 @@ function notify(text) {
 
 async function service(endpoint, body) {
   const response = await fetch(`api/${endpoint}`, {
-    method: body ? "POST" : "GET",
+    // Sandboxed pages have opaque origins. A simple POST also works when
+    // the web host answers OPTIONS without the custom token header.
+    method: "POST",
     credentials: "omit",
-    headers: { "x-sr-token": token, ...(body ? { "content-type": "application/json" } : {}) },
-    body: body && JSON.stringify(body),
+    headers: { "content-type": "text/plain;charset=UTF-8" },
+    body: JSON.stringify({ ...body, token }),
     signal: AbortSignal.timeout(14000),
   })
   const result = await response.json()

@@ -122,3 +122,22 @@ test("trace view limits reads, skips torn rows and never returns reply excerpts 
     assert.doesNotMatch(JSON.stringify(payload), /sensitive|private|reason|visibleTextPreview/)
     assert.equal(readRecentTraces(file, 1).length, 1)
   }))
+
+test("sandboxed clients can authenticate without a preflight, never by URL alone", () =>
+  withService(async ({ request, headers }) => {
+    const token = headers["x-sr-token"]
+    const post = (endpoint, body, origin = "null") => request("/api/" + endpoint, {
+      method: "POST", headers: { origin, "content-type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body),
+    })
+    assert.equal((await post("state", {})).status, 403)
+    assert.equal((await post("state", { token }, "https://example.invalid")).status, 403)
+    assert.equal((await request("/api/state?token=" + token)).status, 403)
+    const state = await post("state", { token })
+    assert.equal(state.status, 200)
+    const { revision, routes } = await state.json()
+    const result = await post("validate", { token, revision, routes })
+    assert.equal(result.status, 200)
+    assert.deepEqual(await result.json(), { routes })
+    assert.equal((await post("traces", { token })).status, 200)
+    assert.equal((await post("validate", { token, routes, revision, x: "x".repeat(65536) })).status, 413)
+  }))
