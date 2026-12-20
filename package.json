@@ -34,7 +34,7 @@
     "fallback",
     "llm-gateway"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "magpie": {
     "name": "Soft Refusal Router",
     "maxConcurrency": 16,

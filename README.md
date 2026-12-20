@@ -111,4 +111,4 @@ bun test test/
 
 使用 Node.js 测试运行器或 Magpie 安装的 Bun 运行。插件和单元测试均不需要安装第三方依赖。
 
-[MIT License](./LICENSE)
+[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)
